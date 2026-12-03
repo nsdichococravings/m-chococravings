@@ -732,7 +732,7 @@ html {
 
 /* ── PWA MOBILE FULL SCREEN ── */
 /* Phones AND tablets — full screen app */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
   body {
     padding: 0 !important;
     gap: 0 !important;
@@ -754,8 +754,8 @@ html {
   .mesh { pointer-events: none; }
 }
 
-/* Desktop/laptop only — centered phone-mockup frame */
-@media (min-width: 1024px) {
+/* Desktop/laptop only — centered phone-mockup frame (tablets stay full screen) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   body {
     padding: 28px 16px !important;
     align-items: flex-start !important;
@@ -5314,12 +5314,51 @@ async function ccRepairCurrentUser(email) {
   }
 }
 
+// The login is still saved on this phone (Supabase keeps it under sb-…-auth-token).
+function ccHasSavedLogin() {
+  try { for (var i = 0; i < localStorage.length; i++) { if (/^sb-.+-auth-token$/.test(localStorage.key(i) || '')) return true; } } catch (e) {}
+  return false;
+}
+// Server slow or restarting: keep the saved account instead of signing out.
+function ccKeepOfflineUser(err) {
+  if (!err && !ccHasSavedLogin()) return false;
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem('cc_user')); } catch (e) {}
+  if (!saved || !(saved.name || saved.email)) return false;
+  currentUser = saved;
+  try { updateProfileUI(); } catch (e) {}
+  if (currentUser.db_id && typeof _ccUserReadyResolve === 'function') _ccUserReadyResolve();
+  if (typeof showToast === 'function') showToast('Connection is slow — showing your saved details');
+  return true;
+}
+var _ccSessionRetry = 0;
+function ccRetrySessionLater() {
+  if (_ccSessionRetry >= 20) return;
+  setTimeout(async function () {
+    _ccSessionRetry++;
+    var r;
+    try { r = await db.auth.getSession(); } catch (e) { r = { error: e }; }
+    var sess = r && r.data && r.data.session;
+    if (sess) {
+      try { setTimeout(checkAndShowAdminTab, 0); loadStoreOpenStatus(); checkStoreOpenStatus(); } catch (e) {}
+      return;
+    }
+    if (!(r && r.error) && !ccHasSavedLogin()) { window.location.href = 'auth.html'; return; }
+    ccRetrySessionLater();
+  }, Math.min(30000, 5000 + _ccSessionRetry * 2500));
+}
+
 // Restore session on load — Supabase session + localStorage cache
 (async function(){
   // ── Auth gate — must be logged in to use the app ──
   try {
-    const { data: { session } } = await db.auth.getSession();
+    var sres;
+    try { sres = await db.auth.getSession(); } catch (e) { sres = { data: { session: null }, error: e }; }
+    const session = sres && sres.data && sres.data.session;
     if (!session) {
+      // Only a login that is really gone goes to Sign in. A slow or
+      // restarting server keeps the app open on the saved account.
+      if (ccKeepOfflineUser(sres && sres.error)) { ccRetrySessionLater(); return; }
       window.location.href = 'auth.html';
       return;
     }
@@ -5352,8 +5391,8 @@ async function ccRepairCurrentUser(email) {
     setTimeout(loadStoreOpenStatus, 500);
     setTimeout(checkStoreOpenStatus, 500);
   } catch(e) {
-    window.location.href = 'auth.html';
-    return;
+    if (!ccKeepOfflineUser(e)) { window.location.href = 'auth.html'; return; }
+    ccRetrySessionLater();
   }
 
   // ── Restore last visited page ──

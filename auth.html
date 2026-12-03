@@ -303,7 +303,7 @@ body{
 /* ── STATUSBAR ── */
 .statusbar{display:flex;justify-content:space-between;align-items:center;padding:14px 28px 0;font-size:12px;color:var(--muted)}
 /* Phones AND tablets — full screen app */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
   body {
     padding: 0 !important;
     gap: 0 !important;
@@ -322,8 +322,8 @@ body{
   .notch { display: none !important; }
 }
 
-/* Desktop/laptop only — centered phone-mockup frame */
-@media (min-width: 1024px) {
+/* Desktop/laptop only — centered phone-mockup frame (tablets stay full screen) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   body {
     padding: 30px 16px !important;
     align-items: flex-start !important;
